@@ -35,6 +35,10 @@ jobs:
           node-version: 22
           cache: npm
       - run: npm ci
+      # npm ci does not generate the Prisma client, and without it the server's
+      # types (Device, WebhookDelivery, …) do not exist. Every Release run from
+      # 23 to 26 Sep 2026 failed here.
+      - run: npm run db:generate --workspace server
       - run: npm run typecheck --workspace server
       - run: npm test --workspace server
       - name: App checks

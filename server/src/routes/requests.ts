@@ -25,6 +25,10 @@ const fieldSchema = z.object({
   sensitive: z.boolean().optional(),
 });
 
+const argsHashSchema = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/i, 'argsHash must be a sha256 hex digest');
+
 const createRequestSchema = z.object({
   /** The integrator's own id for the account — your own customer or user id. */
   externalId: z.string().min(1).max(200),
@@ -33,12 +37,17 @@ const createRequestSchema = z.object({
   title: z.string().min(1).max(300),
   fields: z.array(fieldSchema).max(50).default([]),
   /** sha256 of the canonical arguments. The phone signs this exact value. */
-  argsHash: z
-    .string()
-    .regex(/^[0-9a-f]{64}$/i, 'argsHash must be a sha256 hex digest'),
+  argsHash: argsHashSchema,
   /** Any positive value is accepted and then clamped, so an odd number from a
    *  caller shortens or lengthens the window rather than failing the call. */
   ttlSec: z.number().int().positive().optional(),
+});
+
+/** The same three things the create call de-duplicates on. */
+const claimRequestSchema = z.object({
+  externalId: z.string().min(1).max(200),
+  resourceKey: z.string().min(1).max(200),
+  argsHash: argsHashSchema,
 });
 
 const waitQuerySchema = z.object({
@@ -79,7 +88,10 @@ requestsRouter.post('/', integratorAuth, async (req, res, next) => {
       orderBy: { createdAt: 'desc' },
     });
     if (open) {
-      res.status(201).json({ request: createdRequest(open), deduplicated: true });
+      res.status(201).json({
+        request: createdRequest(open, subject.externalId),
+        deduplicated: true,
+      });
       return;
     }
 
@@ -136,7 +148,89 @@ requestsRouter.post('/', integratorAuth, async (req, res, next) => {
       },
     });
 
-    res.status(201).json({ request: createdRequest(request) });
+    res.status(201).json({ request: createdRequest(request, subject.externalId) });
+  } catch (err) {
+    next(toApiError(err));
+  }
+});
+
+/**
+ * POST /v1/requests/claim — use an approval to run the call, once.
+ *
+ * Once the person has approved, the client calls the same tool again. The
+ * integrator kept nothing in between, so it finds the approval by what was
+ * asked for: this account, this tool, these exact arguments. Claiming marks
+ * the approval used, so it runs one call however many instances ask.
+ *
+ * Every "nothing to act on" case answers `none` rather than an error — an
+ * unknown account, another tenant's account, an expired or already-used
+ * request — so the caller has one thing to do: raise a new request.
+ */
+requestsRouter.post('/claim', integratorAuth, async (req, res, next) => {
+  try {
+    const body = claimRequestSchema.parse(req.body);
+    const tenant = req.tenant!;
+
+    const subject = await prisma.subject.findUnique({
+      where: { tenantId_externalId: { tenantId: tenant.id, externalId: body.externalId } },
+    });
+    // Also the cross-tenant answer: a key only ever resolves its own subjects.
+    if (!subject) {
+      res.json({ status: 'none' });
+      return;
+    }
+
+    // Only the latest request for this exact call counts. An older approval
+    // behind a newer request is not a spare to fall back on: the newer one is
+    // what the person is looking at now.
+    const latest = await prisma.approvalRequest.findFirst({
+      where: { subjectId: subject.id, resourceKey: body.resourceKey, argsHash: body.argsHash },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const now = new Date();
+    const useFrom = now.getTime() - config.approvalUseWindowSec * 1000;
+    const decidedInWindow = !!latest?.decidedAt && latest.decidedAt.getTime() >= useFrom;
+
+    if (latest?.status === 'pending' && latest.expiresAt > now) {
+      res.json({ status: 'pending', request: createdRequest(latest, subject.externalId) });
+      return;
+    }
+
+    if (latest?.status === 'approved' && latest.consumedAt === null && decidedInWindow) {
+      // Conditional on still unused, so of several instances claiming at the
+      // same moment exactly one wins and the rest are told there is nothing.
+      const { count } = await prisma.approvalRequest.updateMany({
+        where: { id: latest.id, status: 'approved', consumedAt: null },
+        data: { consumedAt: now },
+      });
+      if (count === 1) {
+        await recordAudit({
+          tenantId: tenant.id,
+          subjectId: subject.id,
+          type: 'request.consumed',
+          data: {
+            requestId: latest.id,
+            resourceKey: latest.resourceKey,
+            decidedAt: latest.decidedAt,
+          },
+        });
+        res.json({
+          status: 'approved',
+          request: createdRequest({ ...latest, consumedAt: now }, subject.externalId),
+        });
+        return;
+      }
+    }
+
+    // A denial has nothing to spend, so it is reported as often as asked —
+    // until the window passes and an identical call may be asked about afresh.
+    if (latest?.status === 'denied' && decidedInWindow) {
+      res.json({ status: 'denied', request: createdRequest(latest, subject.externalId) });
+      return;
+    }
+
+    res.json({ status: 'none' });
   } catch (err) {
     next(toApiError(err));
   }
@@ -200,9 +294,11 @@ requestsRouter.get('/:id/wait', integratorAuth, async (req, res, next) => {
 async function loadState(tenantId: string, id: string) {
   const request = await prisma.approvalRequest.findFirst({
     where: { id, subject: { tenantId } },
-    include: { decisions: true },
+    include: { decisions: true, subject: { select: { externalId: true } } },
   });
   if (!request) throw ApiError.notFound('No such request');
+  // A subject's externalId never changes, so this one read serves every branch.
+  const externalId = request.subject.externalId;
 
   if (request.status === 'pending' && request.expiresAt.getTime() <= Date.now()) {
     // Conditional on pending, so a decision landing in the same millisecond wins.
@@ -210,32 +306,42 @@ async function loadState(tenantId: string, id: string) {
       where: { id: request.id, status: 'pending' },
       data: { status: 'expired' },
     });
-    if (count > 0) return publicState({ ...request, status: 'expired' }, request.decisions);
+    if (count > 0) {
+      return publicState({ ...request, status: 'expired' }, request.decisions, externalId);
+    }
     const fresh = await prisma.approvalRequest.findUnique({
       where: { id: request.id },
       include: { decisions: true },
     });
-    if (fresh) return publicState(fresh, fresh.decisions);
+    if (fresh) return publicState(fresh, fresh.decisions, externalId);
   }
 
-  return publicState(request, request.decisions);
+  return publicState(request, request.decisions, externalId);
 }
 
-/** What the agent is handed the moment its call is parked. */
-function createdRequest(request: ApprovalRequest) {
+/**
+ * What the agent is handed the moment its call is parked, and what a claim
+ * answers with. `externalId` lets an integrator that stores nothing check the
+ * request is for the account asking about it.
+ */
+function createdRequest(request: ApprovalRequest, externalId: string) {
   return {
     id: request.id,
+    externalId,
     code: request.code,
     status: request.status,
     expiresAt: request.expiresAt,
+    /** When the approval was claimed to run the call. Null until then. */
+    consumedAt: request.consumedAt,
     createdAt: request.createdAt,
   };
 }
 
 /** What a status read or a finished long poll returns. */
-function publicState(request: ApprovalRequest, decisions: Decision[]) {
+function publicState(request: ApprovalRequest, decisions: Decision[], externalId: string) {
   return {
     id: request.id,
+    externalId,
     status: request.status,
     code: request.code,
     expiresAt: request.expiresAt,
@@ -243,6 +349,7 @@ function publicState(request: ApprovalRequest, decisions: Decision[]) {
     decisionScope: request.decisionScope,
     /** How long the grant lasts, in seconds. Null when the answer was `once`. */
     decisionWindowSec: request.decisionWindowSec,
+    consumedAt: request.consumedAt,
     resourceKey: request.resourceKey,
     title: request.title,
     argsHash: request.argsHash,

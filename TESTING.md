@@ -90,6 +90,16 @@ It should appear in the app. Approve it, then confirm the gateway's view agrees:
 curl -s http://192.168.1.10:4890/v1/requests/<id> -H "authorization: Bearer aa_live_..."
 ```
 
+Then claim it, as a gateway does when the agent calls the same tool again. The
+first claim answers `approved`; run it again and it answers `none`:
+
+```bash
+curl -s -X POST http://192.168.1.10:4890/v1/requests/claim \
+  -H "authorization: Bearer aa_live_..." -H "content-type: application/json" \
+  -d '{"externalId":"customer-1","resourceKey":"gmail/GMAIL_SEND_EMAIL",
+       "argsHash":"'"$(printf 'a%.0s' {1..64})"'"}'
+```
+
 ## Push notifications
 
 Push is on by default, and the server sends without any extra configuration —

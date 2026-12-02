@@ -31,7 +31,7 @@ SQLite and Postgres — no native enums, no scalar lists, no Postgres-only types
 | `Subject` | One of the integrator's accounts, identified by their own `externalId`, unique within the tenant. |
 | `Device` | A paired phone: two Ed25519 public keys (one for API calls, one for decisions), the Expo push token, label, platform, and when it was revoked or last seen. |
 | `PairingCode` | A single-use pairing secret, stored as a hash, with a five-minute expiry and the moment it was used. |
-| `ApprovalRequest` | One parked call: who asked, the resource key, the title, the display fields as JSON, the argument hash, a 4-digit code, status, expiry, the decision scope and — when a window was granted — how many seconds it covers. |
+| `ApprovalRequest` | One parked call: who asked, the resource key, the title, the display fields as JSON, the argument hash, a 4-digit code, status, expiry, the decision scope, how many seconds a granted window covers, and when an approval was claimed to run the call (`consumedAt`). |
 | `Decision` | The signed answer from one device. Unique per request — the first decision wins. |
 | `Policy` | Which tools need approval. `subjectId = null` is the agency's row (its default, and whether it is locked); a row with a `subjectId` is that customer's own choice. |
 | `Grant` | "Allow this tool without asking for a while", created by approving with scope `window`. Its length is the one the phone signed for, capped by the tenant. |
@@ -77,6 +77,7 @@ branching on.
 | `GET /v1/devices?externalId=…` | The phones on one account. Push tokens never leave the server; each row carries `pushEnabled` instead. |
 | `DELETE /v1/devices/:id` | Revoke a phone the customer has lost. One-way and idempotent. |
 | `POST /v1/requests` | Park one call and notify the phones. An identical call already waiting is reused and answered with `deduplicated: true`. |
+| `POST /v1/requests/claim` | The client has called the same tool again: take the approval for it, once. See [Claiming an approval](#claiming-an-approval). |
 | `GET /v1/requests/:id` | Where that call has got to. Expires it on the way past if its time is up. |
 | `GET /v1/requests/:id/wait?timeout=30` | The same, but holds the connection until the status changes. Capped at 50 seconds. |
 | `POST /v1/policies/evaluate` | The question to ask before every tool call: `{gated, reason, matchedKey}`. A subject we have never heard of is never gated. |
@@ -94,6 +95,45 @@ the rule would save, show as on, and gate nothing.
 Precedence, in order: a live grant, then a locked agency rule, then the
 customer's rule, then the agency default, then nothing. An exact key beats an
 `app/*` wildcard at the same level. Silence never blocks a call.
+
+Every request object — from create, claim, `GET /v1/requests/:id` and the long
+poll — carries the account's `externalId` and `consumedAt`. An integrator that
+keeps nothing can then check a request id belongs to the account asking about
+it before it says a word to the agent.
+
+### Claiming an approval
+
+The integrator does not have to hold the call while the person decides. Once
+they approve, the client calls the same tool again, and the integrator claims
+the approval before it runs anything:
+
+```json
+POST /v1/requests/claim
+{ "externalId": "cus_1842",
+  "resourceKey": "gmail/GMAIL_SEND_EMAIL",
+  "argsHash": "a15a264f0308701211a1a29553e213c2b9474e302d91c279bb3a47f2550d261a" }
+```
+
+The server looks at the latest request for that account, tool and argument
+hash — the same three things a new request is de-duplicated on, matched
+exactly — and answers `200` with a `status`:
+
+| `status` | What it means | What to do |
+|---|---|---|
+| `approved` | The approval is now spent on this call. `request.consumedAt` says when. | Run the call, once. |
+| `pending` | The person has not answered yet. | Tell the agent to wait, with the same code. |
+| `denied` | The person said no. | Do not run it. |
+| `none` | Nothing to act on: never asked, expired, already used, or decided too long ago. | Raise a new request. |
+
+Every status but `none` carries `request`, in the shape `POST /v1/requests`
+returns.
+
+A claim is single use. It is a conditional update, so when several instances
+claim the same approval at once, exactly one is told `approved` and the rest
+get `none`. It only works for `APPROVAL_USE_WINDOW_SEC` after the decision
+(600 seconds by default): an approval nobody came back for lapses, and a
+denial stops being reported. A key for another tenant always gets `none`.
+Each claim is recorded in the audit trail as `request.consumed`.
 
 ### Called by the phone (`x-aa-device`, `x-aa-timestamp`, `x-aa-signature`)
 
@@ -145,7 +185,7 @@ question.
 Tests rebuild their own database from the schema before each run:
 
 ```bash
-npm test                   # 188 tests, single worker, its own prisma/test.db
+npm test                   # 239 tests, single worker, its own prisma/test.db
 npm run typecheck
 ```
 
@@ -175,6 +215,7 @@ code for that account.
 | `PAIRING_TTL_SEC` | `300` | How long a pairing code is valid. |
 | `SIGNATURE_SKEW_SEC` | `120` | Allowed clock skew on device signatures and signed decisions. |
 | `GRANT_WINDOW_SEC` | `900` | Fallback length for a grant created without a named window. Phones always name one, so this is a default of last resort, not the window they get. |
+| `APPROVAL_USE_WINDOW_SEC` | `600` | How long after the decision an approval can be claimed, and a denial is reported, by `POST /v1/requests/claim`. Kept within 60–3600. |
 
 Some bounds are fixed in code rather than configured, because a careless value
 would quietly disable the protection: a request lifetime is clamped to 300–3600

@@ -62,6 +62,25 @@ describe('POST /v1/requests', () => {
     expect(JSON.parse(stored!.fieldsJson)).toHaveLength(2);
   });
 
+  it('says which account the request is for, and that it is not yet used', async () => {
+    // An integrator that stores nothing checks the id it is handed against the
+    // account asking about it; `externalId` is what lets it.
+    const { apiKey } = await seedTenantAndSubject();
+
+    const created = await request(app)
+      .post('/v1/requests')
+      .set('authorization', `Bearer ${apiKey}`)
+      .send(body());
+    const reused = await request(app)
+      .post('/v1/requests')
+      .set('authorization', `Bearer ${apiKey}`)
+      .send(body());
+
+    expect(created.body.request).toMatchObject({ externalId: 'cust_1', consumedAt: null });
+    expect(reused.body.deduplicated).toBe(true);
+    expect(reused.body.request).toMatchObject({ externalId: 'cust_1', consumedAt: null });
+  });
+
   it('records the creation in the audit trail', async () => {
     const { apiKey } = await seedTenantAndSubject();
     await request(app).post('/v1/requests').set('authorization', `Bearer ${apiKey}`).send(body());
@@ -236,6 +255,51 @@ describe('GET /v1/requests/:id', () => {
     });
   });
 
+  it('carries the account and when the approval was used', async () => {
+    const { apiKey } = await seedTenantAndSubject();
+    const created = await request(app)
+      .post('/v1/requests')
+      .set('authorization', `Bearer ${apiKey}`)
+      .send(body());
+    const id = created.body.request.id;
+
+    const before = await request(app)
+      .get(`/v1/requests/${id}`)
+      .set('authorization', `Bearer ${apiKey}`);
+    expect(before.body.request).toMatchObject({ externalId: 'cust_1', consumedAt: null });
+
+    const usedAt = new Date('2026-09-20T12:00:00.000Z');
+    await prisma.approvalRequest.update({
+      where: { id },
+      data: { status: 'approved', decidedAt: usedAt, consumedAt: usedAt },
+    });
+
+    const after = await request(app)
+      .get(`/v1/requests/${id}`)
+      .set('authorization', `Bearer ${apiKey}`);
+    expect(after.body.request).toMatchObject({
+      externalId: 'cust_1',
+      consumedAt: usedAt.toISOString(),
+    });
+  });
+
+  it('keeps the account on a request that expires as it is read', async () => {
+    const { apiKey } = await seedTenantAndSubject();
+    const created = await request(app)
+      .post('/v1/requests')
+      .set('authorization', `Bearer ${apiKey}`)
+      .send(body());
+    await prisma.approvalRequest.update({
+      where: { id: created.body.request.id },
+      data: { expiresAt: new Date(Date.now() - 1000) },
+    });
+
+    const res = await request(app)
+      .get(`/v1/requests/${created.body.request.id}`)
+      .set('authorization', `Bearer ${apiKey}`);
+    expect(res.body.request).toMatchObject({ status: 'expired', externalId: 'cust_1' });
+  });
+
   it('expires a stale request as it is read, without waiting for the sweeper', async () => {
     const { apiKey } = await seedTenantAndSubject();
     const created = await request(app)
@@ -363,6 +427,43 @@ describe('GET /v1/requests/:id/wait', () => {
       .get(`/v1/requests/${created.body.request.id}/wait?timeout=10`)
       .set('authorization', `Bearer ${apiKey}`);
     expect(res.body.request.status).toBe('expired');
+  });
+
+  it('returns exactly what a status read returns, account and use included', async () => {
+    // Integrators check `externalId` against the account asking before they
+    // tell an agent anything, so the long poll must not answer with less.
+    const { apiKey } = await seedTenantAndSubject();
+    const created = await request(app)
+      .post('/v1/requests')
+      .set('authorization', `Bearer ${apiKey}`)
+      .send(body());
+    const id = created.body.request.id;
+
+    const pendingRead = await request(app)
+      .get(`/v1/requests/${id}`)
+      .set('authorization', `Bearer ${apiKey}`);
+    const pendingWait = await request(app)
+      .get(`/v1/requests/${id}/wait?timeout=0`)
+      .set('authorization', `Bearer ${apiKey}`);
+    expect(pendingWait.body.request).toEqual(pendingRead.body.request);
+    expect(pendingWait.body.request).toMatchObject({ externalId: 'cust_1', consumedAt: null });
+
+    const decidedAt = new Date();
+    await prisma.approvalRequest.update({
+      where: { id },
+      data: { status: 'approved', decidedAt, decisionScope: 'once', consumedAt: decidedAt },
+    });
+    const decidedRead = await request(app)
+      .get(`/v1/requests/${id}`)
+      .set('authorization', `Bearer ${apiKey}`);
+    const decidedWait = await request(app)
+      .get(`/v1/requests/${id}/wait?timeout=5`)
+      .set('authorization', `Bearer ${apiKey}`);
+    expect(decidedWait.body.request).toEqual(decidedRead.body.request);
+    expect(decidedWait.body.request).toMatchObject({
+      externalId: 'cust_1',
+      consumedAt: decidedAt.toISOString(),
+    });
   });
 
   it('rejects a timeout that is not a number', async () => {

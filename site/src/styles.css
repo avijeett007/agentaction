@@ -497,3 +497,42 @@ h1, h2, h3 { color: var(--ink); margin: 0; }
 .signup__done[hidden] { display: none; }
 .signup__donetitle { font-weight: 640; color: var(--approve); margin: 0 0 6px; }
 .signup__alt { margin: 18px 0 0; font-size: 0.9rem; color: var(--muted); }
+
+/* ---- get the app ------------------------------------------------------- */
+/* Two columns on a wide screen, stacked on a phone — where, notably, the QR is
+   useless, so it drops out entirely rather than asking someone to scan a code
+   with the device the code is for. */
+.getapp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2.5rem;
+}
+.getapp__copy { flex: 1 1 22rem; }
+.getapp__actions { margin: 1.25rem 0 0; }
+.getapp__note {
+  margin: 0.75rem 0 0;
+  font-size: 0.9rem;
+  opacity: 0.72;
+}
+.getapp__qr {
+  margin: 0;
+  text-align: center;
+}
+.getapp__qr img {
+  display: block;
+  width: 180px;
+  height: 180px;
+  border-radius: 10px;
+  /* The QR draws its own white quiet zone; the padding keeps it off the tint. */
+  padding: 10px;
+  background: #fff;
+}
+.getapp__qr figcaption {
+  margin-top: 0.6rem;
+  font-size: 0.85rem;
+  opacity: 0.72;
+}
+@media (max-width: 640px) {
+  .getapp__qr { display: none; }
+}

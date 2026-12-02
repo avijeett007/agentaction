@@ -68,7 +68,7 @@
       "about": { "@id": "https://agentaction.online/#software" },
       "primaryImageOfPage": { "@type": "ImageObject", "url": "https://agentaction.online/assets/og.png", "width": 1200, "height": 630 },
       "datePublished": "2026-09-20",
-      "dateModified": "2026-09-21"
+      "dateModified": "2026-09-22"
     },
     {
       "@type": "SoftwareApplication",
@@ -114,7 +114,8 @@
       "thumbnailUrl": "https://agentaction.online/assets/media/agentaction-explainer-poster.webp",
       "contentUrl": "https://agentaction.online/assets/media/agentaction-explainer-720p.mp4",
       "uploadDate": "2026-09-21T21:00:00+01:00",
-      "duration": "PT30S"
+      "duration": "PT30S",
+      "transcript": "Your AI agent is about to email 214 customers. AgentAction stops it, and asks you first, on your phone. Open it to see who it's going to, and the subject. Approve with your fingerprint. It runs once, exactly as you saw it. Next, it wants to delete a shared folder. Deny it, and nothing happens. Ignore it, and after ten minutes it expires. AgentAction. Your AI agent asks before it sends, pays or deletes."
     }
   ]
 }
@@ -305,9 +306,10 @@
       <div class="walkthrough__frame">
         <video class="walkthrough__video" preload="none" playsinline controls poster="/assets/media/agentaction-explainer-poster.webp" width="1280" height="720" aria-label="A 30-second walkthrough of AgentAction, recreated from the app's own screens">
           <source src="/assets/media/agentaction-explainer-720p.mp4" type="video/mp4">
+          <track kind="captions" src="/assets/media/agentaction-explainer.en.vtt" srclang="en-GB" label="English">
         </video>
       </div>
-      <figcaption>The whole thing in 30 seconds, recreated with the app's own screens and wording. There's no sound.</figcaption>
+      <figcaption>The whole thing in 30 seconds, narrated, and recreated with the app's own screens and wording. Captions are in the player.</figcaption>
     </figure>
   </div>
 </section>
@@ -497,7 +499,7 @@
       <details><summary>What happens if I don't answer?</summary><p>After 10 minutes (or your organisation's limit) the request expires and the email or payment doesn't happen. Your agent is told it wasn't approved, and it can ask again.</p></details>
       <details><summary>Will I be asked about everything?</summary><p>No. Only the actions you choose, plus any your employer or agency has made compulsory. "Approve for longer" also lets one kind of action through for up to 1 hour (longer only if your organisation allows it).</p></details>
       <details><summary>Can it stop my agent being tricked (prompt injection)?</summary><p>No. An agent can still be fooled by hidden text in an email or web page. But if the trick asks for an action you've marked for approval, the request still comes to your phone, and you can deny it.</p></details>
-      <details><summary>Which phones does it work on?</summary><p>Android and iPhone. Both apps are in early access, so they aren't in the App Store or Google Play; after you sign up we'll send you a link to install the app. The Android app has been tested end to end on a real phone; the iPhone app is built but hasn't been tested on a real iPhone.</p></details>
+      <details><summary>Which phones does it work on?</summary><p>Android today &mdash; <a href="https://play.google.com/store/apps/details?id=pro.knotie.agentaction">get it on Google Play</a>. The iPhone app is built but is not in the App Store yet; it is coming soon, and until then you can ask us for a TestFlight invitation.</p></details>
       <details><summary>Can I use more than one phone?</summary><p>Yes, up to 5 on one account, which could include a colleague's phone. Whoever answers first decides. You can't yet require two people to approve the same action.</p></details>
       <details><summary>Who can see my emails and files?</summary><p>Only the service that sends or saves them. The approval service gets the short summary you see on your phone, not the email itself.</p></details>
       <details><summary>What if I lose my phone?</summary><p>Sign in at the portal, remove the lost phone and pair your new one. A removed phone can't approve anything.</p></details>
@@ -520,11 +522,32 @@
     <ol class="try__steps">
       <li><b>Sign up</b> at <a href="https://portal.agentaction.online/register">portal.agentaction.online</a>. Already have an account? <a href="https://portal.agentaction.online/login">Log in</a>.</li>
       <li><b>Connect the apps your agent uses</b> &mdash; Gmail, Google Calendar and more, with new ones being added.</li>
-      <li><b>Pair your phone.</b> Open <b>Approvals</b>, install the app, and scan the code on screen. <a href="https://github.com/avijeett007/agentaction/releases/latest">Download for Android</a>; on iPhone, ask us for a TestFlight invitation.</li>
+      <li><b>Pair your phone.</b> Open <b>Approvals</b>, install the app, and scan the code on screen. <a href="https://play.google.com/store/apps/details?id=pro.knotie.agentaction">Get it on Google Play</a>; the iPhone app is coming soon.</li>
       <li><b>Choose which actions need you.</b> Mark the risky ones &mdash; sending, paying, deleting. Everything else keeps running untouched.</li>
       <li><b>Connect your agent.</b> Open <b>MCP Access</b>, create a token, and point your agent at the MCP server URL shown there.</li>
       <li class="try__help">Stuck on a step? Email <a href="mailto:connect@agentaction.online">connect@agentaction.online</a> and we&rsquo;ll walk you through it.</li>
     </ol>
+  </div>
+</section>
+
+<!-- ===================================================== get the app -->
+<section class="band band--tint" id="get-the-app" aria-labelledby="get-the-app-title">
+  <div class="shell getapp">
+    <div class="getapp__copy">
+      <h2 id="get-the-app-title" class="start__title">Get the app</h2>
+      <p>The approvals arrive here. Install it on the phone you want to approve from, then pair that phone from <b>Approvals</b> in the portal.</p>
+      <p class="getapp__actions">
+        <a class="btn btn--primary" href="https://play.google.com/store/apps/details?id=pro.knotie.agentaction">Get it on Google Play</a>
+      </p>
+      <p class="getapp__note">iPhone: coming soon to the Apple&nbsp;App&nbsp;Store.</p>
+    </div>
+    <!-- For anyone reading this on a desktop: point a phone camera at it. The
+         code is generated from the same URL as the button above, and the build
+         refuses to ship a page where the two have drifted apart. -->
+    <figure class="getapp__qr">
+      <img src="/assets/play-qr.svg" width="180" height="180" alt="QR code linking to AgentAction on Google Play" loading="lazy" decoding="async">
+      <figcaption>Scan to install</figcaption>
+    </figure>
   </div>
 </section>
 

@@ -162,6 +162,23 @@ describe('pair a phone, park a call, approve it', () => {
       .set('authorization', `Bearer ${apiKey}`);
     expect(waitRes.body.request.status).toBe('approved');
 
+    // 9a. The agent calls the same tool again, and the gateway — which kept
+    // nothing — claims the approval by account, tool and arguments. Once.
+    const claimBody = { externalId: 'cust_42', resourceKey: 'gmail/GMAIL_SEND_EMAIL', argsHash };
+    const claimRes = await request(app)
+      .post('/v1/requests/claim')
+      .set('authorization', `Bearer ${apiKey}`)
+      .send(claimBody);
+    expect(claimRes.body).toMatchObject({
+      status: 'approved',
+      request: { id: requestId, externalId: 'cust_42' },
+    });
+    const reclaimRes = await request(app)
+      .post('/v1/requests/claim')
+      .set('authorization', `Bearer ${apiKey}`)
+      .send(claimBody);
+    expect(reclaimRes.body).toEqual({ status: 'none' });
+
     // 10. And the webhook goes out, signed, carrying the same hash.
     const fetchMock = jest.fn().mockResolvedValue(new Response('', { status: 200 }));
     global.fetch = fetchMock as unknown as typeof fetch;

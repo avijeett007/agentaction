@@ -70,6 +70,94 @@ describe('requests', () => {
   });
 });
 
+describe('claimRequest', () => {
+  const input = {
+    externalId: 'cust_1',
+    resourceKey: 'gmail/GMAIL_SEND_EMAIL',
+    argsHash: 'a'.repeat(64),
+  };
+
+  it('posts the account, tool and argument hash with the API key', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(jsonResponse(200, { status: 'none' }));
+
+    await makeClient(fetchImpl).claimRequest(input);
+
+    const [url, init] = fetchImpl.mock.calls[0];
+    expect(url).toBe('https://approvals.test/v1/requests/claim');
+    expect(init.method).toBe('POST');
+    expect(init.headers.authorization).toBe('Bearer aa_live_test');
+    expect(init.headers['content-type']).toBe('application/json');
+    expect(JSON.parse(init.body)).toEqual(input);
+  });
+
+  it('returns a claimed approval with the account it belongs to', async () => {
+    const request = {
+      id: 'req_1',
+      externalId: 'cust_1',
+      code: '4821',
+      status: 'approved',
+      expiresAt: '2026-09-20T12:10:00.000Z',
+      consumedAt: '2026-09-20T12:02:00.000Z',
+      createdAt: '2026-09-20T12:00:00.000Z',
+    };
+    const fetchImpl = jest.fn().mockResolvedValue(jsonResponse(200, { status: 'approved', request }));
+
+    const result = await makeClient(fetchImpl).claimRequest(input);
+
+    expect(result.status).toBe('approved');
+    expect(result.request).toEqual(request);
+    expect(result.request?.externalId).toBe('cust_1');
+    expect(result.request?.consumedAt).toBe('2026-09-20T12:02:00.000Z');
+  });
+
+  it('returns none with no request when there is nothing to act on', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(jsonResponse(200, { status: 'none' }));
+
+    const result = await makeClient(fetchImpl).claimRequest(input);
+
+    expect(result).toEqual({ status: 'none' });
+    expect(result.request).toBeUndefined();
+  });
+
+  it('never retries a claim — not on a 5xx, not when the server is unreachable', async () => {
+    // A claim spends the approval. If a first attempt reached the server and
+    // only its answer was lost, a retry would be told "none" and hide what
+    // happened; an error says the outcome is unknown, so the caller fails closed.
+    const serverError = jest
+      .fn()
+      .mockResolvedValue(jsonResponse(503, { error: { code: 'unavailable', message: 'down' } }));
+    const error = (await makeClient(serverError, { retries: 3 })
+      .claimRequest(input)
+      .catch(e => e)) as AgentActionError;
+    expect(error).toBeInstanceOf(AgentActionError);
+    expect(error.status).toBe(503);
+    expect(serverError).toHaveBeenCalledTimes(1);
+
+    const unreachable = jest.fn().mockRejectedValue(new Error('ECONNREFUSED'));
+    const offline = (await makeClient(unreachable, { retries: 3 })
+      .claimRequest(input)
+      .catch(e => e)) as AgentActionError;
+    expect(offline.unavailable).toBe(true);
+    expect(unreachable).toHaveBeenCalledTimes(1);
+  });
+
+  it('surfaces a validation error from the server', async () => {
+    const fetchImpl = jest.fn().mockResolvedValue(
+      jsonResponse(400, {
+        error: { code: 'invalid_request', message: 'Invalid request body', details: [] },
+      }),
+    );
+
+    const error = (await makeClient(fetchImpl)
+      .claimRequest({ ...input, argsHash: 'nope' })
+      .catch(e => e)) as AgentActionError;
+
+    expect(error.code).toBe('invalid_request');
+    expect(error.status).toBe(400);
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('failure handling', () => {
   it('reports an unreachable server as unavailable so callers can fail closed', async () => {
     const fetchImpl = jest.fn().mockRejectedValue(new Error('ECONNREFUSED'));

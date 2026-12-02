@@ -39,5 +39,10 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/avijeett007/agentaction.git"
+  },
+  "optionalDependencies": {
+    "@opentelemetry/auto-instrumentations-node": "^0.76.0",
+    "@opentelemetry/exporter-trace-otlp-http": "^0.218.0",
+    "@opentelemetry/sdk-node": "^0.218.0"
   }
 }

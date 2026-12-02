@@ -149,7 +149,7 @@ async function build() {
 
 async function audit(distFiles) {
   const problems = [];
-  const textExt = new Set(['.html', '.css', '.js', '.svg', '.txt', '.json', '']);
+  const textExt = new Set(['.html', '.css', '.js', '.svg', '.txt', '.json', '.vtt', '']);
 
   for (const file of distFiles) {
     if (!textExt.has(extname(file))) continue;
@@ -225,6 +225,34 @@ async function audit(distFiles) {
   // action attribute appears, which means a real submit is intended.
   if (/<form[^>]+action=/.test(html) && directive('form-action') === "'none'") {
     problems.push("_headers: a form has an action but form-action is 'none' — the submit will be blocked");
+  }
+
+  // The QR code and the button must point at the same place.
+  //
+  // A printed code that disagrees with the button is worse than no code: it is
+  // silent, it survives in screenshots and slide decks, and nobody notices
+  // until someone scans it. The SVG records the URL it was generated from, so
+  // this compares the two rather than trusting them to have been changed
+  // together. Regenerate the SVG (see docs) rather than editing that attribute.
+  const qrPath = join(DIST, 'assets', 'play-qr.svg');
+  if (html.includes('play-qr.svg')) {
+    const qr = await readFile(qrPath, 'utf8').catch(() => null);
+    if (!qr) {
+      problems.push('index.html shows assets/play-qr.svg but the file was not built');
+    } else {
+      const encodes = (qr.match(/data-encodes="([^"]+)"/) ?? [])[1];
+      const linked = [...html.matchAll(/href="(https:\/\/play\.google\.com\/[^"]+)"/g)].map((m) => m[1]);
+      if (!encodes) {
+        problems.push('assets/play-qr.svg does not record what it encodes (data-encodes)');
+      } else if (linked.length === 0) {
+        problems.push('index.html shows a Play Store QR code but links to no Play Store URL');
+      } else {
+        const odd = [...new Set(linked.filter((href) => href !== encodes))];
+        for (const href of odd) {
+          problems.push(`the QR encodes ${encodes} but a button links to ${href} — regenerate the QR`);
+        }
+      }
+    }
   }
 
   // The vendored library keeps its licence, or it does not ship.

@@ -1,3 +1,8 @@
+// Tracing patches http/express/pg as they are first required, so it has to
+// run before anything else is imported. Off unless OTEL_ENABLED=true.
+import { initializeTracing, shutdownTracing } from './tracing';
+initializeTracing();
+
 import { createApp } from './app';
 import { config } from './config';
 import { logger } from './logger';
@@ -17,7 +22,9 @@ function shutdown(signal: string) {
   logger.info('shutting down', { signal });
   stopWebhooks();
   stopExpiry();
-  server.close(() => process.exit(0));
+  server.close(() => {
+    void shutdownTracing().finally(() => process.exit(0));
+  });
 }
 
 process.on('SIGTERM', () => shutdown('SIGTERM'));

@@ -105,9 +105,11 @@ Then rewrite the notes to say what changed:
 gh release edit v0.1.2 --repo avijeett007/agentaction --notes-file notes.md
 ```
 
-**The portal's download link needs no change.** It resolves
-`github.com/avijeett007/agentaction/releases/latest`, so a new release moves the
-button and the QR code by itself.
+**The portal no longer points here.** It pointed at `releases/latest` until the
+app reached Google Play; now `APP_DOWNLOAD_URL` in the portal's `GetTheApp`
+component is the Play listing, and the label follows the URL. A GitHub release
+is therefore for testers and for anyone who wants the file — not the route a
+customer takes, and not something the portal updates for you.
 
 ## Submitting to Play
 

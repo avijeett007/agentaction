@@ -27,11 +27,22 @@ export interface Config {
   maxGrantWindowSec: number;
   /** What a tenant's ceiling is when it does not say — must match the schema default. */
   defaultMaxGrantWindowSec: number;
+  /**
+   * How long after the decision the client may call the tool again and have
+   * the approval claimed, in seconds. An approval nobody came back for should
+   * not stay spendable for ever. A denial is reported for the same length of
+   * time, then forgotten.
+   */
+  approvalUseWindowSec: number;
 }
 
 function int(value: string | undefined, fallback: number): number {
   const n = Number(value);
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : fallback;
+}
+
+function bounded(value: number, min: number, max: number): number {
+  return Math.min(Math.max(value, min), max);
 }
 
 export const config: Config = {
@@ -50,4 +61,7 @@ export const config: Config = {
   grantWindowChoicesSec: [300, 900, 3600, 28800],
   maxGrantWindowSec: 28800,
   defaultMaxGrantWindowSec: 3600,
+  // Under a minute and a person cannot get back to the agent in time; over an
+  // hour and a forgotten approval lingers long after anyone meant it.
+  approvalUseWindowSec: bounded(int(process.env.APPROVAL_USE_WINDOW_SEC, 600), 60, 3600),
 };

@@ -70,6 +70,12 @@ export type ApprovalStatus = 'pending' | 'approved' | 'denied' | 'expired';
 
 export interface ApprovalRequestState {
   id: string;
+  /**
+   * The account the request is for. Before acting on a request id, check this
+   * matches the account asking about it, and treat a missing value as a
+   * mismatch.
+   */
+  externalId?: string;
   status: ApprovalStatus;
   code: string;
   resourceKey?: string;
@@ -85,6 +91,8 @@ export interface ApprovalRequestState {
    * their phone, after the agency's ceiling. Null when nothing was granted.
    */
   decisionWindowSec?: number | null;
+  /** When the approval was claimed to run the call. Null until then; one approval runs one call. */
+  consumedAt?: string | null;
   decidedByDeviceId?: string | null;
 }
 
@@ -100,6 +108,28 @@ export interface CreateApprovalRequestResult {
   request: ApprovalRequestState;
   /** True when an identical request was already waiting, so no second push went out. */
   deduplicated?: boolean;
+}
+
+/** What identifies one call: the same three things a new request is de-duplicated on. */
+export interface ClaimRequestInput {
+  externalId: string;
+  resourceKey: string;
+  /** `hashArgs()` of the arguments the client sent this time. */
+  argsHash: string;
+}
+
+/**
+ * - `approved`: the approval is now yours and spent. Run the call, once.
+ * - `pending`: the person has not answered yet. Tell the agent to wait.
+ * - `denied`: the person said no. Do not run it.
+ * - `none`: nothing to act on — raise a new request with `createRequest`.
+ */
+export type ClaimStatus = 'approved' | 'pending' | 'denied' | 'none';
+
+export interface ClaimRequestResult {
+  status: ClaimStatus;
+  /** Absent when `status` is `none`. */
+  request?: ApprovalRequestState;
 }
 
 export type PolicyReason = 'locked' | 'customer' | 'default' | 'off' | 'grant';

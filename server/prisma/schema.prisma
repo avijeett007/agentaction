@@ -135,6 +135,9 @@ model ApprovalRequest {
   decisionScope String?
   /// Seconds actually granted, after the tenant ceiling. Null when nothing was.
   decisionWindowSec Int?
+  /// When an approval was claimed to run the call. Set once and never cleared:
+  /// one approval runs one call. Null until then, and always null for a denial.
+  consumedAt DateTime?
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
 

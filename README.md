@@ -62,7 +62,8 @@ Building and publishing these yourself: [docs/releasing.md](docs/releasing.md).
    Approving releases a key the operating system only hands over after
    biometrics; that key signs the decision, over the argument hash.
 6. AgentAction posts you a signed webhook. You re-check the hash and run the
-   call — once.
+   call — once. Or keep nothing: the agent calls the same tool again, and you
+   claim the approval, which runs that one call.
 7. Nobody answers, or someone denies: nothing runs.
 
 ```
@@ -115,7 +116,7 @@ You hold the arguments and you run the action.
 ```bash
 npm install                       # installs server/ and sdk/ (npm workspaces)
 cd server && npx prisma generate
-cd .. && npm test                 # 188 server tests, 12 SDK tests
+cd .. && npm test                 # 239 server tests, 22 SDK tests
 ```
 
 The app is not part of the workspace — it has its own dependencies and its own
@@ -301,6 +302,32 @@ again for a while", so the next identical call comes back ungated with
 minutes, 15 minutes, 1 hour or 8 hours on their phone, and the agency's own
 ceiling (`maxGrantWindowSec`, an hour unless it says otherwise) may shorten
 it. A bank can cap every customer at five minutes, or at nothing.
+
+**Or claim it when the agent calls again.** You need not keep the parked call
+at all. Tell the agent to call the same tool again once the person has
+approved. When it does, ask before you raise a new request:
+
+```bash
+curl -s -X POST http://localhost:4890/v1/requests/claim \
+  -H "authorization: Bearer $API_KEY" -H "content-type: application/json" \
+  -d '{"externalId":"cus_1842","resourceKey":"gmail/GMAIL_SEND_EMAIL",
+       "argsHash":"a15a264f0308701211a1a29553e213c2b9474e302d91c279bb3a47f2550d261a"}'
+```
+
+```json
+{
+  "status": "approved",
+  "request": { "id": "req_33bb…", "externalId": "cus_1842", "code": "1940",
+               "status": "approved", "consumedAt": "2026-09-20T21:31:02.114Z" }
+}
+```
+
+`approved` means the approval is now spent on this call: run it, once. Ask
+again and the answer is `none`, even from another instance at the same moment.
+`pending` means the person has not answered yet, and `denied` that they said
+no. `none` means there is nothing to act on, so raise a new request. An
+approval can be claimed for ten minutes after the decision
+(`APPROVAL_USE_WINDOW_SEC`); after that, the call is asked about again.
 
 If AgentAction is unreachable while a rule is on, **fail closed**: refuse the
 tool call. An approval step that disappears under load is not an approval step.

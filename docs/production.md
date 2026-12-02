@@ -105,6 +105,7 @@ Run, Kubernetes, or plain `docker run`.
 | `EXPO_PUSH_DISABLED` | no | `true` sends no notifications at all. Never set it in production. |
 | `PAIRING_TTL_SEC` | no | How long a pairing code is valid. Default 300. |
 | `SIGNATURE_SKEW_SEC` | no | Allowed clock difference on phone signatures. Default 120. |
+| `APPROVAL_USE_WINDOW_SEC` | no | How long after the decision an approval can be claimed, in seconds. Default 600, kept within 60–3600. |
 
 ## Several instances
 
@@ -115,6 +116,8 @@ load balancer, **with no sticky sessions**:
   decision recorded by any instance.
 - Decisions and expiry are conditional updates, so the first answer wins no
   matter which instance takes it.
+- Claiming an approval is a conditional update too, so one approval runs one
+  call, whichever instance the agent's second call reaches.
 - Phone signatures are checked statelessly.
 - Each instance runs the webhook sweep, but a delivery is claimed atomically
   before it is sent, so it goes out once. If an instance dies mid-send, the

@@ -1,6 +1,8 @@
 import crypto from 'crypto';
 import type {
   ApprovalRequestState,
+  ClaimRequestInput,
+  ClaimRequestResult,
   CreateApprovalRequestInput,
   CreateApprovalRequestResult,
   CreatePairingResult,
@@ -150,6 +152,19 @@ export class AgentActionClient {
 
   async createRequest(input: CreateApprovalRequestInput): Promise<CreateApprovalRequestResult> {
     return this.call<CreateApprovalRequestResult>('POST', '/v1/requests', input);
+  }
+
+  /**
+   * Ask whether this exact call — account, tool, argument hash — has been
+   * approved, and if so take the approval. Call it when the client sends the
+   * same tool call again; you need to have kept nothing from the first time.
+   *
+   * `approved` means the approval is spent on you: run the call, once. Any
+   * other caller asking afterwards is told `none`. Never retried, because a
+   * claim is a write: a lost answer would otherwise come back as `none`.
+   */
+  async claimRequest(input: ClaimRequestInput): Promise<ClaimRequestResult> {
+    return this.call<ClaimRequestResult>('POST', '/v1/requests/claim', input);
   }
 
   async getRequest(requestId: string): Promise<ApprovalRequestState> {

@@ -13,6 +13,7 @@
  */
 import * as SecureStore from 'expo-secure-store';
 import * as LocalAuthentication from 'expo-local-authentication';
+import { duringOsPrompt } from './osPrompt';
 import * as Crypto from 'expo-crypto';
 import * as ed from '@noble/ed25519';
 import { sha512 } from '@noble/hashes/sha2.js';
@@ -107,13 +108,16 @@ export async function promptOwner(promptMessage = APPROVAL_PROMPT): Promise<'ver
   const status = await getBiometricStatus();
   if (!status.canPrompt) return 'unprotected';
 
-  const result = await LocalAuthentication.authenticateAsync({
-    promptMessage,
-    // Let the OS fall back to the device passcode: the owner may have a
-    // bandaged thumb, and the passcode is still proof of possession.
-    disableDeviceFallback: false,
-    cancelLabel: 'Cancel',
-  });
+  // Wrapped so the app lock does not treat its own sheet as "the owner left".
+  const result = await duringOsPrompt(() =>
+    LocalAuthentication.authenticateAsync({
+      promptMessage,
+      // Let the OS fall back to the device passcode: the owner may have a
+      // bandaged thumb, and the passcode is still proof of possession.
+      disableDeviceFallback: false,
+      cancelLabel: 'Cancel',
+    }),
+  );
   if (result.success) return 'verified';
   throw new BiometricRefusedError(result.error);
 }
@@ -201,10 +205,14 @@ export async function signWithApprovalKey(
   if (mode === 'keychain') {
     // The OS prompts as part of the read; a refusal surfaces as a throw or a
     // null value, both of which stop us short of a signature.
-    const secret = await readKey(approvalKeyName(keyRef), {
-      requireAuthentication: true,
-      authenticationPrompt: promptMessage,
-    });
+    // The OS raises its sheet inside this read, so it needs the same guard as
+    // an explicit authenticate call — this is the ordinary approval path.
+    const secret = await duringOsPrompt(() =>
+      readKey(approvalKeyName(keyRef), {
+        requireAuthentication: true,
+        authenticationPrompt: promptMessage,
+      }),
+    );
     return { signature: toBase64Url(ed.sign(utf8(message), secret)), protection: 'verified' };
   }
 
